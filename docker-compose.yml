@@ -1,0 +1,103 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-resellhub}
+      POSTGRES_USER: ${POSTGRES_USER:-resellhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-resellhub}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-resellhub}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  activemq:
+    image: apache/activemq-artemis:latest-alpine
+    environment:
+      ARTEMIS_USER: ${ACTIVEMQ_USER:-admin}
+      ARTEMIS_PASSWORD: ${ACTIVEMQ_PASSWORD:-admin}
+    ports:
+      - "${ACTIVEMQ_HOST_PORT:-61616}:61616"
+      - "${ACTIVEMQ_CONSOLE_HOST_PORT:-8161}:8161"
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-resellhub}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-resellhub123}
+    ports:
+      - "${S3_HOST_PORT:-9000}:9000"
+      - "${S3_CONSOLE_HOST_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-resellhub}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-resellhub}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-resellhub}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      ACTIVEMQ_BROKER_URL: tcp://activemq:61616
+      ACTIVEMQ_USER: ${ACTIVEMQ_USER:-admin}
+      ACTIVEMQ_PASSWORD: ${ACTIVEMQ_PASSWORD:-admin}
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-resellhub}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-resellhub123}
+      S3_BUCKET: ${S3_BUCKET:-resellhub-images}
+      S3_REGION: ${S3_REGION:-eu-central-1}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      EBAY_CLIENT_ID: ${EBAY_CLIENT_ID:-}
+      EBAY_CLIENT_SECRET: ${EBAY_CLIENT_SECRET:-}
+      EBAY_REDIRECT_URI: ${EBAY_REDIRECT_URI:-}
+      EBAY_ENV: ${EBAY_ENV:-SANDBOX}
+      EBAY_REFRESH_TOKEN: ${EBAY_REFRESH_TOKEN:-}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
+    ports:
+      - "${BACKEND_HOST_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      activemq:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080/api}
+    ports:
+      - "${FRONTEND_HOST_PORT:-5173}:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres-data:
+  minio-data:

@@ -1,0 +1,4 @@
+logging:
+  level:
+    com.resellhub: DEBUG
+    org.hibernate.SQL: DEBUG
